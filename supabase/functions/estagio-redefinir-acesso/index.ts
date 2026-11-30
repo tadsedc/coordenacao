@@ -25,20 +25,27 @@ Deno.serve(async (request) => {
     if (profileError || !profile?.ativo || profile.papel !== "coordenador") {
       return json({ erro: "Acesso exclusivo da coordenação." }, 403);
     }
-    const { id, email, senha, expira_em, ativo } = await request.json();
+    const { acao, id, email, senha: fornecida, expira_em, ativo, nome, curso } = await request.json();
+    const criar = acao === "criar";
+    if (acao !== undefined && !criar) return json({ erro: "Ação inválida." }, 400);
+    const senha = criar && fornecida === "" ? crypto.randomUUID().replaceAll("-", "").slice(0, 16) : fornecida;
     const key = Deno.env.get("RESEND_API_KEY")?.trim();
     if (!key) return json({ erro: "Serviço de e-mail não configurado. A senha não foi alterada." }, 503);
-    if (typeof id !== "string" || !/^(?:\d{1,20}|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/i.test(id) ||
+    if ((!criar && (typeof id !== "string" || !/^(?:\d{1,20}|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/i.test(id))) ||
+        (criar && (typeof nome !== "string" || !nome.trim() || nome.length > 200 || !["ADS","EDC"].includes(curso) || ativo !== true)) ||
         typeof email !== "string" || email.length > 254 || !/^[^\s,@;<>]+@[^\s,@;<>]+\.[^\s,@;<>]+$/.test(email) ||
         typeof senha !== "string" || senha.length < 6 || senha.length > 128 || senha !== senha.trim() || /[\r\n]/.test(senha) ||
         typeof expira_em !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(expira_em) || typeof ativo !== "boolean") {
       return json({ erro: "Confira os dados do acesso. Nenhuma alteração foi feita." }, 400);
     }
     // RLS continua valendo; só altera a linha se o e-mail ainda é o confirmado na tela.
-    const { data: access, error } = await client.from("estudante_acessos")
-      .update({ senha, expira_em, ativo }).eq("id", id).eq("email", email)
-      .select("email,codigo,expira_em,ativo").maybeSingle();
-    if (error || !access) return json({ erro: "Não foi possível salvar. Confira a validade e se o e-mail cadastrado continua o mesmo." }, 409);
+    const table = client.from("estudante_acessos");
+    const query = criar
+      ? table.insert({nome:nome.trim(),email,curso,senha,expira_em,ativo,criado_por:user.id,
+          codigo:"EST-"+crypto.randomUUID().replaceAll("-", "").slice(0,5).toUpperCase()})
+      : table.update({ senha, expira_em, ativo }).eq("id", id).eq("email", email);
+    const { data: access, error } = await query.select("email,codigo,expira_em,ativo").maybeSingle();
+    if (error || !access) return json({ erro: criar ? "Não foi possível criar o acesso. Confira os dados e as permissões." : "Não foi possível salvar. Confira a validade e se o e-mail cadastrado continua o mesmo." }, 409);
 
     let accepted = false;
     try {
@@ -48,8 +55,8 @@ Deno.serve(async (request) => {
         body: JSON.stringify({
           from: "Estágio | Coordenação <estagio@avisos.tadsedc.site>",
           to: [access.email],
-          subject: "Seu acesso temporário ao portal de estágio foi atualizado",
-          text: `A Coordenação redefiniu seu acesso temporário de estágio.\n\nCódigo de acesso: ${access.codigo}\nNova senha temporária: ${senha}\nValidade: ${access.expira_em.split("-").reverse().join("/")}\nStatus: ${access.ativo ? "Ativo" : "Desativado"}\n\nPortal: https://tadsedc.site/estagio/\n\nNão compartilhe suas credenciais. Se não esperava esta mensagem, procure a Coordenação de TADS e EDC – AEMS.`,
+          subject: criar ? "Seu acesso temporário ao portal de estágio foi criado" : "Seu acesso temporário ao portal de estágio foi atualizado",
+          text: `A Coordenação ${criar ? "criou" : "redefiniu"} seu acesso temporário de estágio.\n\nCódigo de acesso: ${access.codigo}\nSenha temporária: ${senha}\nValidade: ${access.expira_em.split("-").reverse().join("/")}\nStatus: ${access.ativo ? "Ativo" : "Desativado"}\n\nPortal: https://tadsedc.site/estagio/\n\nNão compartilhe suas credenciais. Se não esperava esta mensagem, procure a Coordenação de TADS e EDC – AEMS.`,
         }),
         signal: AbortSignal.timeout(10000),
       });
