@@ -1073,17 +1073,32 @@ dash=function(){let first=(state.userName||'Coordenador').split(' ')[0],grade=to
     if(state.modal?.type==='editstudentaccess'){
       const a=(db.studentAccesses||[]).find(x=>String(x.id)===String(state.modal.id));
       if(!a)return previousModal();
-      return '<div class="modalbg" data-close><div class="modal" onclick="event.stopPropagation()"><div class="modaltop"><div><h2>Editar acesso temporário</h2><p>Atualize a validade ou o status do acesso do estudante.</p></div><button class="close" data-close>×</button></div><div class="summary"><b>'+a.name+'</b><br>'+a.email+' · '+a.course+'<br><small>Código: '+a.code+'</small></div><div class="two"><div class="field"><label>Data de expiração</label><input id="sa_edit_expira" type="date" value="'+(a.expires||'')+'"></div><div class="field"><label>Status</label><select id="sa_edit_ativo"><option value="true" '+(a.active?'selected':'')+'>Ativo</option><option value="false" '+(!a.active?'selected':'')+'>Desativado</option></select></div></div><div class="actions"><button class="btn soft" data-close>Cancelar</button><button class="btn primary" id="savestudentaccessedit">Salvar alterações</button></div></div></div>';
+      return '<div class="modalbg" data-close><div class="modal" onclick="event.stopPropagation()"><div class="modaltop"><div><h2>Editar acesso temporário</h2><p>Atualize a validade, o status ou a senha do acesso de estágio.</p></div><button class="close" data-close>×</button></div><div class="summary"><b>'+a.name+'</b><br>'+a.email+' · '+a.course+'<br><small>Código: '+a.code+'</small></div><div class="two"><div class="field"><label>Data de expiração</label><input id="sa_edit_expira" type="date" value="'+(a.expires||'')+'"></div><div class="field"><label>Status</label><select id="sa_edit_ativo"><option value="true" '+(a.active?'selected':'')+'>Ativo</option><option value="false" '+(!a.active?'selected':'')+'>Desativado</option></select></div></div><div class="field"><label for="sa_edit_senha">Nova senha temporária (opcional)</label><input id="sa_edit_senha" type="password" autocomplete="new-password" placeholder="Deixe em branco para manter a senha atual" maxlength="128"></div><div class="field"><label for="sa_edit_senha_confirmacao">Confirme a nova senha</label><input id="sa_edit_senha_confirmacao" type="password" autocomplete="new-password" maxlength="128"></div><div class="actions"><button class="btn soft" data-close>Cancelar</button><button class="btn primary" id="savestudentaccessedit">Salvar alterações</button></div></div></div>';
     }
     return previousModal();
   };
   async function saveStudentAccessEdit(id){
+    if(state.role!=='coord'||!id)return;
     const expires=document.getElementById('sa_edit_expira')?.value||null;
     const active=document.getElementById('sa_edit_ativo')?.value==='true';
+    const password=document.getElementById('sa_edit_senha')?.value.trim()||'';
+    const confirmation=document.getElementById('sa_edit_senha_confirmacao')?.value.trim()||'';
     if(!expires)return toast('Informe a data de expiração.');
-    const {error}=await banco.from('estudante_acessos').update({expira_em:expires,ativo:active}).eq('id',id);
-    if(error)return toast('Não foi possível salvar o acesso: '+error.message);
-    state.modal=null;await loadData();render();toast('Acesso temporário atualizado.');
+    if(password!==confirmation)return toast('A nova senha e a confirmação não conferem.');
+    if(password&&password.length<6)return toast('Use pelo menos 6 caracteres na nova senha.');
+    const button=document.getElementById('savestudentaccessedit');
+    if(!button||button.disabled)return;
+    button.disabled=true;
+    try{
+      const changes={expira_em:expires,ativo:active};
+      if(password)changes.senha=password;
+      const {data,error}=await banco.from('estudante_acessos').update(changes).eq('id',id).select('id').maybeSingle();
+      if(error)throw error;
+      if(!data)throw new Error('Acesso não encontrado ou sem permissão de edição.');
+      state.modal=null;await loadData();render();
+      toast(password?'Senha temporária redefinida. O código permanece o mesmo.':'Acesso temporário atualizado.');
+    }catch(error){toast('Não foi possível salvar o acesso: '+error.message)}
+    finally{button.disabled=false}
   }
   async function deleteStudentAccess(id){
     const a=(db.studentAccesses||[]).find(x=>String(x.id)===String(id));
