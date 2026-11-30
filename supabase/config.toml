@@ -6,3 +6,6 @@ verify_jwt = true
 
 [functions.tcc-mail]
 verify_jwt = false
+
+[functions.estagio-redefinir-acesso]
+verify_jwt = false
