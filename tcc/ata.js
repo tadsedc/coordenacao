@@ -77,9 +77,20 @@
   return new XMLSerializer().serializeToString(doc);
  }
  async function download(work,data){
-  const response=await fetch('/tcc/modelo-ata-aems.docx');
+  const response=await fetch('/tcc/modelo-ata-aems.docx?v=2',{cache:'no-store'});
   if(!response.ok)throw Error('Não foi possível carregar o modelo da ata.');
-  const zip=new PizZip(await response.arrayBuffer());
+  const buffer=await response.arrayBuffer();
+  const signature=new Uint8Array(buffer,0,Math.min(buffer.byteLength,4));
+  if(signature.length<4||signature[0]!==0x50||signature[1]!==0x4b||signature[2]!==3||signature[3]!==4){
+   throw Error('O download do modelo da ata retornou um arquivo inválido. Confira a conexão e tente gerar novamente.');
+  }
+  let zip;
+  try{
+   zip=new PizZip(buffer);
+   if(!zip.file('word/document.xml'))throw Error('Modelo sem documento Word.');
+  }catch{
+   throw Error('O modelo da ata foi recebido incompleto ou corrompido. Tente gerar novamente.');
+  }
   for(const part of Object.keys(zip.files).filter(name=>/^word\/(document|header\d+|footer\d+)\.xml$/.test(name))){
    zip.file(part,renderXml(zip.file(part).asText(),work,data,part));
   }
