@@ -49,6 +49,8 @@ self.addEventListener('fetch',event=>{
   if(request.method!=='GET')return;
   const url=new URL(request.url);
   if(url.origin!==self.location.origin)return; // nunca intercepta Supabase/CDNs
+  // Modelos Word precisam chegar íntegros da rede, sem fallback HTML.
+  if(url.pathname.endsWith('.docx'))return;
 
   event.respondWith(
     fetch(request)

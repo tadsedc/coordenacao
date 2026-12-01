@@ -77,7 +77,7 @@
   return new XMLSerializer().serializeToString(doc);
  }
  async function download(work,data){
-  const response=await fetch('/tcc/modelo-ata-aems.docx?v=2',{cache:'no-store'});
+  const response=await fetch('/tcc/modelo-ata-aems.docx?v=3',{cache:'no-store'});
   if(!response.ok)throw Error('Não foi possível carregar o modelo da ata.');
   const buffer=await response.arrayBuffer();
   const signature=new Uint8Array(buffer,0,Math.min(buffer.byteLength,4));
@@ -86,7 +86,7 @@
   }
   let zip;
   try{
-   zip=new PizZip(buffer);
+   zip=new PizZip(new Uint8Array(buffer));
    if(!zip.file('word/document.xml'))throw Error('Modelo sem documento Word.');
   }catch{
    throw Error('O modelo da ata foi recebido incompleto ou corrompido. Tente gerar novamente.');
