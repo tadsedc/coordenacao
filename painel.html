@@ -1352,10 +1352,13 @@ dash=function(){let first=(state.userName||'Coordenador').split(' ')[0],grade=to
 <script src="estagio-drive.js?v=3"></script>
 <script>
 {
- const dashboard = dash;
- dash = function () {
-   const html = dashboard();
-   return state.role === 'coord' ? html.replace('</main>', '<section class="card" style="margin:20px;padding:20px"><h2>Avaliação docente</h2><a class="btn primary" href="/avaliacao-docente.html?gestao">Convites e respostas</a></section></main>') : html;
+ const previousNav = nav, previousBind = bind;
+ nav = function () {
+   return previousNav() + (state.role === 'coord' ? '<button type="button" id="nav-avaliacao-docente"><b class="nav-icon" aria-hidden="true">'+navIcon('classes')+'</b>Avaliação docente</button>' : '');
+ };
+ bind = function () {
+   previousBind();
+   document.getElementById('nav-avaliacao-docente')?.addEventListener('click', () => location.assign('/avaliacao-docente.html?gestao'));
  };
 }
 </script>
