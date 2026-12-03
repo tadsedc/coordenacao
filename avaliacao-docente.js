@@ -1,0 +1,128 @@
+const blocos = [
+  ['Aprendizagem e participação dos estudantes',[
+    'Quais foram as principais dificuldades relacionadas à aprendizagem, à participação, à frequência ou ao desempenho dos estudantes?',
+    'Que ações poderiam ser implementadas ou institucionalizadas no próximo semestre para enfrentar essas dificuldades?']],
+  ['Atuação e comunicação da coordenação',[
+    'Que ações da coordenação contribuíram para o desenvolvimento do seu trabalho?',
+    'Em que situações você considera que poderia ter recebido mais apoio ou orientação da coordenação?',
+    'Como você avalia a comunicação da coordenação com os docentes ao longo do último ano?']],
+  ['Currículo e desenvolvimento do curso — pauta do NDE',[
+    'Há algum componente curricular, conteúdo, ementa ou bibliografia que deveria ser revisto? Qual e por quê?',
+    'Que propostas você sugere para melhorar a organização curricular ou o desenvolvimento das competências previstas para o curso?']],
+  ['Infraestrutura e recursos',['Existe alguma necessidade de infraestrutura ou de recursos que esteja afetando as atividades do curso?']],
+  ['Demandas e encaminhamentos',[
+    'Há alguma demanda que deveria ser levada à direção? Qual é a justificativa?',
+    'Que encaminhamento ou solução você sugere?',
+    'Há algum comentário, sugestão ou assunto que você gostaria de compartilhar conosco? Fique à vontade para registrar o que considerar importante.']]
+];
+const root = document.querySelector('#conteudo');
+const aviso = document.querySelector('#aviso');
+const gestao = new URLSearchParams(location.search).has('gestao');
+const chave = location.hash.slice(1);
+const banco = supabase.createClient('https://uvdnejmdqgwdcipctyur.supabase.co','sb_publishable_Afn5llFEgcHD4Uhmt8N4pA_W0T_NHZk',
+  gestao ? {} : {auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
+function el(tag,text,parent=root) {
+  const node=document.createElement(tag);
+  if(text) node.textContent=text;
+  parent.append(node);
+  return node;
+}
+async function etapa(params={}) {
+  const {data,error}=await banco.rpc('avaliacao_etapa',{p_chave:chave,...params});
+  if(error) throw Error(error.message);
+  return data;
+}
+function formulario({nome,semestre,etapa:n,disciplinas}) {
+  root.replaceChildren();
+  el('p',nome+' · '+semestre+' · Respostas identificadas, visíveis à coordenação.');
+  if(n===blocos.length) {el('h2','Questionário concluído');el('p','Obrigado por contribuir com o próximo semestre!');return;}
+  const form=el('form');
+  el('p','Etapa '+(n+1)+' de '+blocos.length,form);
+  const progress=el('progress',null,form);progress.max=blocos.length;progress.value=n;progress.setAttribute('aria-label','Etapas concluídas');
+  el('h2',blocos[n][0],form).tabIndex=-1;
+  const campos=blocos[n][1].map((pergunta,i)=>{
+    const box=el('fieldset',null,form);
+    el('legend',pergunta,box);
+    const label=el('label',null,box);
+    const pular=el('input',null,label);pular.type='checkbox';
+    label.append(' Prefiro não responder');
+    let escolha;
+    if((n===1&&i===2)||(n===2&&i===0)) {
+      const nota=n===1;
+      escolha=el('select',null,el('label',nota?'Nota de 1 a 5 ':'Disciplina da grade ',box));
+      el('option',nota?'Sem nota':'Selecione, se desejar',escolha).value='';
+      for(const opcao of nota?[1,2,3,4,5]:disciplinas||[]) el('option',String(opcao),escolha);
+    }
+    const texto=el('textarea',null,el('label',escolha?'Comentários (opcional)':'Sua resposta (opcional)',box));
+    texto.rows=3;texto.maxLength=2000;
+    pular.onchange=()=>{texto.disabled=pular.checked;if(escolha) escolha.disabled=pular.checked;};
+    return ()=>pular.checked?{prefiro_nao_responder:true}:{texto:texto.value.trim(),...(escolha?{opcao:escolha.value}:{})};
+  });
+  const botao=el('button',n===4?'Enviar e concluir':'Enviar etapa e continuar',form);
+  form.onsubmit=async e=>{
+    e.preventDefault();botao.disabled=true;aviso.textContent='Salvando etapa…';
+    try {
+      formulario(await etapa({p_etapa:n,p_respostas:campos.map(c=>c())}));
+      aviso.textContent='Etapa salva.';root.querySelector('h2[tabindex]')?.focus();
+    } catch(error){aviso.textContent=error.message;} finally {botao.disabled=false;}
+  };
+}
+async function admin(acao,semestre,docente) {
+  const {data,error}=await banco.functions.invoke('avaliacao-docente',{body:{acao,semestre,docente}});
+  if(error) throw Error('Não foi possível '+(acao==='listar'?'carregar os dados. Entre no painel como coordenador e verifique a instalação do módulo.':'enviar este convite.'));
+  return data;
+}
+function gestaoPainel() {
+  const voltar=el('a','Voltar ao painel');voltar.href='/professor/';
+  const form=el('form',null,el('section'));
+  const periodo=el('input',null,el('label','Semestre (AAAA-1 ou AAAA-2) ',form));
+  const hoje=new Date();periodo.value=hoje.getFullYear()+'-'+(hoje.getMonth()<6?1:2);
+  periodo.required=true;periodo.pattern='[0-9]{4}-[12]';
+  el('button','Consultar semestre',form);
+  const lista=el('div');
+  async function carregar(semestre) {
+    lista.replaceChildren();
+    const {docentes,convites}=await admin('listar',semestre);
+    const selecao=el('section',null,lista);
+    el('h2','Liberar para docentes · '+semestre,selecao);
+    const checks=docentes.map(d=>{
+      const r=convites.find(c=>c.docente===d.id);
+      const label=el('label',null,selecao);
+      const check=el('input',null,label);check.type='checkbox';check.disabled=!d.email||Boolean(r?.enviado_em);
+      label.append(' '+d.nome+' — '+(r?.enviado_em?'convite enviado':d.email||'sem e-mail cadastrado'));
+      return {check,d};
+    });
+    const enviar=el('button','Liberar e enviar aos selecionados',selecao);
+    enviar.onclick=async()=>{
+      const escolhidos=checks.filter(x=>x.check.checked&&!x.check.disabled);
+      if(!escolhidos.length){aviso.textContent='Selecione ao menos um docente.';return;}
+      if(!confirm('Enviar '+escolhidos.length+' convite(s) para '+semestre+'?'))return;
+      enviar.disabled=true;
+      const falhas=[];let enviados=0;
+      for(const {d} of escolhidos) {
+        aviso.textContent='Enviando convite…';
+        try {await admin('enviar',semestre,d.id);enviados++;} catch {falhas.push(d.nome);}
+      }
+      aviso.textContent=enviados+' enviado(s).'+(falhas.length?' Falha: '+falhas.join(', ')+'. Você pode tentar novamente.':'');
+      try {await carregar(semestre);} catch(error){aviso.textContent+=' '+error.message;}
+    };
+    const resultados=el('section',null,lista);el('h2','Respostas',resultados);
+    if(!convites.length) el('p','Nenhum convite neste semestre.',resultados);
+    for(const c of convites) {
+      const item=el('details',null,resultados);
+      el('summary',(c.perfis?.nome||'Docente')+' · '+(c.respostas.length===5?'Concluído':c.respostas.length+' de 5 etapas'),item);
+      c.respostas.forEach((res,n)=>{
+        el('h3',blocos[n][0],item);const dl=el('dl',null,item);
+        blocos[n][1].forEach((q,i)=>{
+          el('dt',q,dl);const a=res[i];
+          el('dd',a?.prefiro_nao_responder?'Prefiro não responder':[a?.opcao,a?.texto].filter(x=>typeof x==='string'&&x).join(' — ')||'Sem resposta',dl);
+        });
+      });
+    }
+  }
+  form.onsubmit=async e=>{e.preventDefault();aviso.textContent='Carregando…';try{await carregar(periodo.value);aviso.textContent='';}catch(error){aviso.textContent=error.message;}};
+  form.requestSubmit();
+}
+if(gestao) gestaoPainel();
+else if(/^[a-f0-9-]{36}$/i.test(chave)) etapa().then(formulario).catch(e=>{aviso.textContent=e.message;});
+else aviso.textContent='Use o link pessoal recebido por e-mail para abrir o questionário.';
