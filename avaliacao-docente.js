@@ -87,9 +87,24 @@ function gestaoPainel() {
     el('h2','Liberar para docentes · '+semestre,selecao);
     const checks=docentes.map(d=>{
       const r=convites.find(c=>c.docente===d.id);
-      const label=el('label',null,selecao);
+      const linha=el('div',null,selecao);
+      const label=el('label',null,linha);
       const check=el('input',null,label);check.type='checkbox';check.disabled=!d.email||Boolean(r?.enviado_em);
       label.append(' '+d.nome+' — '+(r?.enviado_em?'convite enviado':d.email||'sem e-mail cadastrado'));
+      if(r?.enviado_em && d.email && r.respostas.length<5) {
+        const reenviar=el('button','Reenviar convite',linha);
+        reenviar.onclick=async()=>{
+          if(!confirm('Reenviar o convite para '+d.nome+'? O link anterior será invalidado e as respostas salvas serão mantidas.'))return;
+          reenviar.disabled=true;
+          aviso.textContent='Reenviando convite…';
+          try {
+            await admin('reenviar',semestre,d.id);
+            aviso.textContent='Novo convite enviado para '+d.nome+'.';
+          } catch(error){aviso.textContent=error.message;}
+          try {await carregar(semestre);} catch(error){aviso.textContent+=' '+error.message;}
+          finally {reenviar.disabled=false;}
+        };
+      }
       return {check,d};
     });
     const enviar=el('button','Liberar e enviar aos selecionados',selecao);
