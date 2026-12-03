@@ -88,11 +88,15 @@ function gestaoPainel() {
     const checks=docentes.map(d=>{
       const r=convites.find(c=>c.docente===d.id);
       const linha=el('div',null,selecao);
+      linha.className='docente-linha';
       const label=el('label',null,linha);
       const check=el('input',null,label);check.type='checkbox';check.disabled=!d.email||Boolean(r?.enviado_em);
       label.append(' '+d.nome+' — '+(r?.enviado_em?'convite enviado':d.email||'sem e-mail cadastrado'));
       if(r?.enviado_em && d.email && r.respostas.length<5) {
-        const reenviar=el('button','Reenviar convite',linha);
+        const reenviar=el('button','Reenviar',linha);
+        reenviar.type='button';
+        reenviar.className='reenviar-convite';
+        reenviar.setAttribute('aria-label','Reenviar convite para '+d.nome);
         reenviar.onclick=async()=>{
           if(!confirm('Reenviar o convite para '+d.nome+'? O link anterior será invalidado e as respostas salvas serão mantidas.'))return;
           reenviar.disabled=true;

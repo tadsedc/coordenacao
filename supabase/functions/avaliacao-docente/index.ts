@@ -15,8 +15,7 @@ function conviteHtml(nome: string, semestre: string, link: string) {
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f3f6fb"><tr><td align="center" style="padding:20px 12px">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px">
   <tr><td bgcolor="#084879" style="padding:20px 24px;color:#fff;border-radius:18px 18px 0 0">
-    <img src="https://tadsedc.site/assets/logo-tads-edc-lado.png" width="160" alt="Coordenação de TADS e EDC" style="display:block;max-width:100%;height:auto;margin-bottom:12px">
-    <strong style="font-size:21px">Coordenação</strong><br><span style="color:#d9eafa;font-size:13px">TADS e EDC · AEMS</span>
+    <strong style="font-size:21px">&lt;/&gt;&nbsp; Coordenação</strong><br><span style="color:#d9eafa;font-size:13px">TADS e EDC · AEMS</span>
   </td></tr>
   <tr><td bgcolor="#ffffff" style="padding:24px;border:1px solid #dfe6f1;border-radius:0 0 18px 18px;font-size:16px;line-height:1.55">
     <span style="color:#116bb0;font-size:12px;letter-spacing:1px;font-weight:bold">AVALIAÇÃO DOCENTE · ${escapeHtml(semestre)}</span>
