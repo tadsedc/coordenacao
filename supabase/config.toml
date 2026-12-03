@@ -9,3 +9,6 @@ verify_jwt = false
 
 [functions.estagio-redefinir-acesso]
 verify_jwt = false
+
+[functions.estagio-drive-verificar]
+verify_jwt = false
