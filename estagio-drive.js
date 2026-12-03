@@ -80,14 +80,40 @@
     } catch (error) { toast(error.message); }
   };
   const previousPanel = stageUploadsPanel;
+  let showArchived = false;
   stageUploadsPanel = function () {
+    const all = db.stageUploads || [];
+    const selected = all.filter(item => Boolean(item.arquivado_em) === showArchived);
+    let panel;
+    db.stageUploads = selected;
+    try { panel = previousPanel(); } finally { db.stageUploads = all; }
+    panel = panel.replace(/<button class="mini danger" data-delupload="(\d+)">Apagar PDF<\/button>/g,
+      (_, id) => '<button class="mini" data-archive-stage="'+id+'">'+(showArchived?'Restaurar':'Arquivar')+'</button>');
     return '<section class="card" style="margin-top:18px;padding:20px">' +
       '<h2>Google Drive — documentos de estágio</h2>' +
       '<p>Verifique a conexão com a pasta institucional de recebimentos.</p>' +
       '<button class="btn primary" type="button" data-test-stage-drive>Testar conexão com o Drive</button>' +
-      '<p id="stage-drive-status" role="status"></p></section>' + previousPanel();
+      '<p id="stage-drive-status" role="status"></p></section>' +
+      '<section style="margin-top:18px;display:flex;gap:12px;flex-wrap:wrap" aria-label="Situação dos envios">' +
+      '<button class="btn '+(!showArchived?'primary':'')+'" data-stage-view="active" aria-pressed="'+!showArchived+'">Ativos ('+all.filter(item=>!item.arquivado_em).length+')</button>' +
+      '<button class="btn '+(showArchived?'primary':'')+'" data-stage-view="archived" aria-pressed="'+showArchived+'">Arquivados ('+all.filter(item=>item.arquivado_em).length+')</button></section>' +
+      '<p>Arquivar apenas retira o envio da lista ativa. O PDF e o protocolo são preservados e podem ser restaurados.</p>' + panel;
   };
   document.addEventListener('click', async event => {
+    if (state.role !== 'coord') return;
+    const view = event.target.closest('[data-stage-view]');
+    if (view) { showArchived = view.dataset.stageView === 'archived'; render(); return; }
+    const archive = event.target.closest('[data-archive-stage]');
+    if (archive) {
+      archive.disabled = true;
+      try {
+        const {error} = await banco.rpc('arquivar_envio_estagio', {p_id:Number(archive.dataset.archiveStage),p_arquivar:!showArchived});
+        if (error) throw error;
+        await loadData(); render(); toast(showArchived?'Envio restaurado.':'Envio arquivado. PDF preservado.');
+      } catch(error) { toast('Não foi possível atualizar o envio. '+error.message); }
+      finally { archive.disabled = false; }
+      return;
+    }
     const button = event.target.closest('[data-test-stage-drive]');
     if (!button || state.role !== 'coord') return;
     const message = document.getElementById('stage-drive-status');

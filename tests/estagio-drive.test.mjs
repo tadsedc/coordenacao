@@ -10,7 +10,7 @@ let active=false, legacy=0, invocations=0, fail=false;
 const context={
   state:{role:'reqstudent',studentAccess:{id:'student-1'}},
   db:{stageUploads:[]}, toast:message=>messages.push(message),
-  stageUploadsPanel:()=>'', studentReqLogin:async()=>{},
+  stageUploadsPanel:()=>context.db.stageUploads.map(u=>'<button class="mini danger" data-delupload="'+u.id+'">Apagar PDF</button>').join(''), studentReqLogin:async()=>{},
   uploadStagePdf:async()=>{legacy++},downloadStageUpload:()=>{},deleteStageUpload:()=>{},
   document:{
     addEventListener:()=>{},
@@ -44,6 +44,16 @@ fail=false;
 await context.uploadStagePdf('relatorio');
 assert.equal(input.value,'');
 assert.match(messages.at(-1),/Protocolo 12/);
+
+context.db.stageUploads=[{id:1},{id:2,arquivado_em:'2026-12-03T01:00:00Z'}];
+const allUploads=context.db.stageUploads;
+const panel=context.stageUploadsPanel();
+assert.match(panel,/Ativos \(1\)/);
+assert.match(panel,/Arquivados \(1\)/);
+assert.match(panel,/data-archive-stage="1">Arquivar/);
+assert.doesNotMatch(panel,/data-archive-stage="2"/);
+assert.doesNotMatch(panel,/Apagar PDF/);
+assert.equal(context.db.stageUploads,allUploads,'renderização não deve perder os arquivados');
 
 const edge=readFileSync(new URL('../supabase/functions/estagio-drive-upload/index.ts',import.meta.url),'utf8');
 const javascript=stripTypeScriptTypes(edge,{mode:'strip'}).replace(/^import .*;$/gm,'');
