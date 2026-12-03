@@ -12,3 +12,6 @@ verify_jwt = false
 
 [functions.estagio-drive-verificar]
 verify_jwt = false
+
+[functions.estagio-drive-upload]
+verify_jwt = false
