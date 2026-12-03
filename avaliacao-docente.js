@@ -18,6 +18,14 @@ const blocos = [
 const root = document.querySelector('#conteudo');
 const aviso = document.querySelector('#aviso');
 const gestao = new URLSearchParams(location.search).has('gestao');
+if(!gestao) {
+  document.querySelector('main').classList.add('survey');
+  const marca=document.querySelector('header small');
+  marca.className='brand';
+  const simbolo=document.createElement('b');
+  simbolo.textContent='</>';simbolo.setAttribute('aria-hidden','true');
+  marca.prepend(simbolo);
+}
 const chave = location.hash.slice(1);
 const banco = supabase.createClient('https://uvdnejmdqgwdcipctyur.supabase.co','sb_publishable_Afn5llFEgcHD4Uhmt8N4pA_W0T_NHZk',
   gestao ? {} : {auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
@@ -34,16 +42,20 @@ async function etapa(params={}) {
 }
 function formulario({nome,semestre,etapa:n,disciplinas}) {
   root.replaceChildren();
-  el('p',nome+' · '+semestre+' · Respostas identificadas, visíveis à coordenação.');
+  const meta=el('p',nome+' · '+semestre+' · Respostas identificadas, visíveis à coordenação.');
+  meta.className='survey-meta';
   if(n===blocos.length) {el('h2','Questionário concluído');el('p','Obrigado por contribuir com o próximo semestre!');return;}
   const form=el('form');
-  el('p','Etapa '+(n+1)+' de '+blocos.length,form);
-  const progress=el('progress',null,form);progress.max=blocos.length;progress.value=n;progress.setAttribute('aria-label','Etapas concluídas');
-  el('h2',blocos[n][0],form).tabIndex=-1;
+  const etapaCard=el('section',null,form);etapaCard.className='survey-step';
+  el('p','Etapa '+(n+1)+' de '+blocos.length,etapaCard);
+  const progress=el('progress',null,etapaCard);progress.max=blocos.length;progress.value=n+1;progress.setAttribute('aria-label','Etapa atual do questionário');
+  el('h2',blocos[n][0],etapaCard).tabIndex=-1;
   const campos=blocos[n][1].map((pergunta,i)=>{
-    const box=el('fieldset',null,form);
-    el('legend',pergunta,box);
+    const box=el('section',null,form);box.className='question';
+    const titulo=el('h3',pergunta,box);titulo.id='pergunta-'+i;
+    box.setAttribute('aria-labelledby',titulo.id);
     const label=el('label',null,box);
+    label.className='skip-answer';
     const pular=el('input',null,label);pular.type='checkbox';
     label.append(' Prefiro não responder');
     let escolha;
