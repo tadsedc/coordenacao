@@ -40,7 +40,37 @@ Deno.serve(async req => {
     const db = createClient(url,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,opts);
     const {data:perfil} = await db.from("perfis").select("papel,ativo").eq("id",user.id).single();
     if (!perfil?.ativo || perfil.papel!=="coordenador") return reply({},403);
-    const {acao,semestre,docente} = await req.json();
+    const {acao,semestre,docente,email:novoEmail} = await req.json();
+    if (acao==="trocar-email") {
+      const email=typeof novoEmail==="string"?novoEmail.trim().toLowerCase():"";
+      if (!email || email.length>254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+          typeof docente!=="string" || !/^[a-f\d-]{36}$/i.test(docente) || docente===user.id) {
+        return reply({erro:"Informe um endereço de e-mail válido."},400);
+      }
+      const {data:alvo,error:falhaPerfil}=await db.from("perfis").select("id,email,papel").eq("id",docente).maybeSingle();
+      if (falhaPerfil) return reply({erro:"Não foi possível consultar o cadastro docente."},500);
+      if (alvo?.papel!=="professor") return reply({erro:"Docente não encontrado."},404);
+      const {data:conta,error:falhaConta}=await db.auth.admin.getUserById(docente);
+      const anterior=conta?.user?.email;
+      if (falhaConta || !anterior) return reply({erro:"A conta de acesso do docente não foi encontrada."},409);
+      const {data:duplicado,error:falhaDuplicidade}=await db.from("perfis").select("id").ilike("email",email.replace(/[\\%_]/g,"\\$&")).neq("id",docente).limit(1);
+      if (falhaDuplicidade) return reply({erro:"Não foi possível conferir o endereço no cadastro."},500);
+      if (duplicado.length) return reply({erro:"Esse endereço já está cadastrado para outra conta."},409);
+      const alterouAcesso=anterior!==email;
+      if (alterouAcesso) {
+        const {error}=await db.auth.admin.updateUserById(docente,{email,email_confirm:true});
+        if (error) return reply({erro:"Não foi possível alterar a conta de acesso. Confira se o endereço já está em uso."},409);
+      }
+      const {data:salvo,error}=await db.from("perfis").update({email}).eq("id",docente).eq("papel","professor").select("id").maybeSingle();
+      if (error || !salvo) {
+        if (alterouAcesso) {
+          const volta=await db.auth.admin.updateUserById(docente,{email:anterior,email_confirm:Boolean(conta.user.email_confirmed_at)});
+          if (volta.error) return reply({erro:"O acesso foi alterado, mas o cadastro não sincronizou. Tente salvar o mesmo endereço novamente."},500);
+        }
+        return reply({erro:"Não foi possível salvar o cadastro. A alteração não foi concluída."},500);
+      }
+      return reply({alterado:true});
+    }
     if (typeof semestre!=="string" || !/^\d{4}-[12]$/.test(semestre)) return reply({},400);
     const docentes = await db.from("perfis").select("id,nome,email").eq("papel","professor").eq("ativo",true).order("nome");
     if (docentes.error) return reply({},500);

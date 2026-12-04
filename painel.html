@@ -1359,6 +1359,30 @@ dash=function(){let first=(state.userName||'Coordenador').split(' ')[0],grade=to
  bind = function () {
    previousBind();
    document.getElementById('nav-avaliacao-docente')?.addEventListener('click', () => location.assign('/avaliacao-docente.html?gestao'));
+   if(state.role!=='coord'||state.modal?.type!=='editteacher')return;
+   const docente=db.teachers.find(t=>String(t.id)===String(state.modal.id));
+   const campo=[...document.querySelectorAll('.modal .field')].find(f=>f.querySelector('label')?.textContent==='E-mail institucional');
+   if(!docente||!campo||campo.querySelector('#trocar-email-docente'))return;
+   const trocar=document.createElement('button');
+   trocar.id='trocar-email-docente';
+   trocar.type='button';trocar.className='mini';trocar.textContent='Alterar e-mail da conta';
+   campo.append(trocar);
+   trocar.onclick=async()=>{
+     const email=prompt('Novo e-mail institucional do docente:',docente.email)?.trim().toLowerCase();
+     if(!email||email===docente.email)return;
+     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){toast('Informe um e-mail válido.');return;}
+     if(!confirm('Alterar o endereço de acesso para '+email+'? Os próximos convites serão enviados para esse endereço.'))return;
+     trocar.disabled=true;
+     try{
+       const {data,error}=await banco.functions.invoke('avaliacao-docente',{body:{acao:'trocar-email',docente:docente.id,email}});
+       if(error||!data?.alterado){
+         const detalhe=await error?.context?.json?.().catch(()=>null);
+         throw Error(detalhe?.erro||'Não foi possível alterar o e-mail.');
+       }
+       await loadData();state.modal=null;render();toast('E-mail atualizado. Os próximos convites usarão o novo endereço.');
+     }catch(error){toast(error.message);}
+     finally{trocar.disabled=false;}
+   };
  };
 }
 </script>
