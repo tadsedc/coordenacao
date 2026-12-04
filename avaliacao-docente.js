@@ -40,7 +40,9 @@ async function etapa(params={}) {
   if(error) throw Error(error.message);
   return data;
 }
-function formulario({nome,semestre,etapa:n,disciplinas}) {
+const rascunhos = new Map();
+function formulario(dados, n=dados.etapa) {
+  const {nome,semestre,disciplinas,respostas}=dados;
   root.replaceChildren();
   const meta=el('p',nome+' · '+semestre+' · Respostas identificadas, visíveis à coordenação.');
   meta.className='survey-meta';
@@ -67,16 +69,29 @@ function formulario({nome,semestre,etapa:n,disciplinas}) {
     }
     const texto=el('textarea',null,el('label',escolha?'Comentários (opcional)':'Sua resposta (opcional)',box));
     texto.rows=3;texto.maxLength=2000;
+    const anterior=(rascunhos.get(n)||respostas?.[n])?.[i];
+    pular.checked=Boolean(anterior?.prefiro_nao_responder);
+    texto.value=anterior?.texto||'';
+    if(escolha) escolha.value=anterior?.opcao||'';
     pular.onchange=()=>{texto.disabled=pular.checked;if(escolha) escolha.disabled=pular.checked;};
-    return ()=>pular.checked?{prefiro_nao_responder:true}:{texto:texto.value.trim(),...(escolha?{opcao:escolha.value}:{})};
+    pular.onchange();
+    return ()=>({prefiro_nao_responder:pular.checked,texto:texto.value,...(escolha?{opcao:escolha.value}:{})});
   });
-  const botao=el('button',n===4?'Enviar e concluir':'Enviar etapa e continuar',form);
+  const acoes=el('div',null,form);acoes.className='survey-actions';
+  let voltar;
+  if(n>0 && Array.isArray(respostas)) {
+    voltar=el('button','Voltar',acoes);voltar.type='button';voltar.className='survey-back';
+    voltar.onclick=()=>{rascunhos.set(n,campos.map(c=>c()));formulario(dados,n-1);root.querySelector('h2[tabindex]')?.focus();};
+  }
+  const botao=el('button',n===4?'Enviar e concluir':'Salvar e avançar',acoes);
   form.onsubmit=async e=>{
-    e.preventDefault();botao.disabled=true;aviso.textContent='Salvando etapa…';
+    e.preventDefault();botao.disabled=true;if(voltar) voltar.disabled=true;aviso.textContent='Salvando etapa…';
     try {
-      formulario(await etapa({p_etapa:n,p_respostas:campos.map(c=>c())}));
+      const atualizado=await etapa({p_etapa:n,p_respostas:campos.map(c=>c()).map(a=>a.prefiro_nao_responder?{prefiro_nao_responder:true}:{...a,texto:a.texto.trim()})});
+      rascunhos.delete(n);
+      formulario(atualizado,n+1);
       aviso.textContent='Etapa salva.';root.querySelector('h2[tabindex]')?.focus();
-    } catch(error){aviso.textContent=error.message;} finally {botao.disabled=false;}
+    } catch(error){aviso.textContent=error.message;} finally {botao.disabled=false;if(voltar) voltar.disabled=false;}
   };
 }
 async function admin(acao,semestre,docente) {
