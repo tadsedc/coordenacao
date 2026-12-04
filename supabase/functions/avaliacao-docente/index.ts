@@ -10,7 +10,7 @@ const reply = (body: unknown, status = 200) => Response.json(body, { headers, st
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char] ?? char);
 
-function conviteHtml(nome: string, semestre: string, link: string) {
+function conviteHtml(nome: string, semestre: string, link: string, teste = false) {
   return `<!doctype html><html lang="pt-BR"><body style="margin:0;background:#f3f6fb;color:#10213d;font-family:Arial,sans-serif">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f3f6fb"><tr><td align="center" style="padding:20px 12px">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px">
@@ -20,6 +20,7 @@ function conviteHtml(nome: string, semestre: string, link: string) {
   <tr><td bgcolor="#ffffff" style="padding:24px;border:1px solid #dfe6f1;border-radius:0 0 18px 18px;font-size:16px;line-height:1.55">
     <span style="color:#116bb0;font-size:12px;letter-spacing:1px;font-weight:bold">AVALIAÇÃO DOCENTE · ${escapeHtml(semestre)}</span>
     <h1 style="margin:8px 0 12px;font-size:26px;line-height:1.2">Questionário de final de semestre</h1>
+    ${teste ? '<p style="padding:12px;background:#edf5fc;border-radius:10px"><strong>E-mail de teste.</strong> O botão não abre um convite válido.</p>' : ''}
     <p>Olá, ${escapeHtml(nome)}.</p>
     <p>Queremos ouvir sua experiência neste semestre para planejar o próximo. As respostas são opcionais e serão recebidas pela coordenação.</p>
     <p style="margin:24px 0 8px"><a href="${escapeHtml(link)}" style="display:inline-block;background:#116bb0;color:#fff;padding:12px 18px;border-radius:10px;text-decoration:none;font-weight:bold">Abrir questionário</a></p>
@@ -72,6 +73,23 @@ Deno.serve(async req => {
       return reply({alterado:true});
     }
     if (typeof semestre!=="string" || !/^\d{4}-[12]$/.test(semestre)) return reply({},400);
+    if (acao==="testar-email") {
+      const key = Deno.env.get("RESEND_API_KEY");
+      if (!key) return reply({erro:"Envio de e-mail não configurado."},503);
+      const link="https://tadsedc.site/avaliacao-docente.html";
+      const sent=await fetch("https://api.resend.com/emails",{
+        method:"POST",signal:AbortSignal.timeout(10000),
+        headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},
+        body:JSON.stringify({
+          from:"Coordenação <tcc@avisos.tadsedc.site>",
+          to:["tads@aems.edu.br"],
+          subject:"[TESTE] Questionário docente — "+semestre,
+          html:conviteHtml("Docente",semestre,link,true),
+          text:"E-mail de teste da avaliação docente. Nenhum convite válido foi criado."
+        })
+      });
+      return sent.ok ? reply({enviado:true}) : reply({erro:"O serviço de e-mail não aceitou o teste."},502);
+    }
     const docentes = await db.from("perfis").select("id,nome,email").eq("papel","professor").eq("ativo",true).order("nome");
     if (docentes.error) return reply({},500);
     if (acao==="listar") {

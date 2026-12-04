@@ -96,7 +96,10 @@ function formulario(dados, n=dados.etapa) {
 }
 async function admin(acao,semestre,docente) {
   const {data,error}=await banco.functions.invoke('avaliacao-docente',{body:{acao,semestre,docente}});
-  if(error) throw Error('Não foi possível '+(acao==='listar'?'carregar os dados. Entre no painel como coordenador e verifique a instalação do módulo.':'enviar este convite.'));
+  if(error) {
+    const detalhe=await error.context?.json?.().catch(()=>null);
+    throw Error(detalhe?.erro||'Não foi possível '+(acao==='listar'?'carregar os dados. Entre no painel como coordenador e verifique a instalação do módulo.':acao==='testar-email'?'enviar o teste de e-mail.':'enviar este convite.'));
+  }
   return data;
 }
 function gestaoPainel() {
@@ -106,6 +109,18 @@ function gestaoPainel() {
   const hoje=new Date();periodo.value=hoje.getFullYear()+'-'+(hoje.getMonth()<6?1:2);
   periodo.required=true;periodo.pattern='[0-9]{4}-[12]';
   el('button','Consultar semestre',form);
+  const teste=el('button','Enviar e-mail de teste',form);
+  teste.type='button';teste.className='teste-email';
+  teste.onclick=async()=>{
+    if(!form.reportValidity()||!confirm('Enviar um e-mail de teste para tads@aems.edu.br?'))return;
+    teste.disabled=true;aviso.textContent='Enviando e-mail de teste…';
+    try {
+      const data=await admin('testar-email',periodo.value);
+      if(!data?.enviado) throw Error('O envio de teste não foi confirmado.');
+      aviso.textContent='E-mail de teste enviado para tads@aems.edu.br.';
+    } catch(error){aviso.textContent=error.message;}
+    finally{teste.disabled=false;}
+  };
   const lista=el('div');
   async function carregar(semestre) {
     lista.replaceChildren();
