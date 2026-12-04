@@ -60,16 +60,51 @@ function formulario(dados, n=dados.etapa) {
     label.className='skip-answer';
     const pular=el('input',null,label);pular.type='checkbox';
     label.append(' Prefiro não responder');
+    const anterior=(rascunhos.get(n)||respostas?.[n])?.[i];
+    if(n===2&&i===0) {
+      const grupo=el('fieldset',null,box);grupo.className='disciplinas-resposta';
+      el('legend','Disciplinas e comentários',grupo);
+      const lista=el('div',null,grupo);
+      const adicionar=el('button','+ Adicionar disciplina',grupo);
+      adicionar.type='button';adicionar.className='survey-back';
+      const linhas=[];
+      function incluir(valor={},focar=false) {
+        const linha=el('div',null,lista);linha.className='disciplina-resposta';
+        const escolha=el('select',null,el('label','Disciplina da grade (opcional)',linha));
+        el('option','Selecione, se desejar',escolha).value='';
+        for(const nome of new Set([...(disciplinas||[]),...(valor.opcao?[valor.opcao]:[])])) el('option',nome,escolha);
+        escolha.value=valor.opcao||'';
+        const texto=el('textarea',null,el('label','Comentário sobre a disciplina (opcional)',linha));
+        texto.rows=3;texto.maxLength=1000;texto.value=valor.texto||'';
+        const remover=el('button','Remover disciplina',linha);remover.type='button';remover.className='reenviar-convite';
+        const registro={escolha,texto,remover};linhas.push(registro);
+        remover.onclick=()=>{
+          linhas.splice(linhas.indexOf(registro),1);linha.remove();
+          atualizar();adicionar.focus();
+        };
+        atualizar();
+        if(focar) escolha.focus();
+      }
+      function atualizar() {
+        for(const linha of linhas) linha.remover.hidden=linhas.length===1;
+        adicionar.disabled=linhas.length>=10;
+      }
+      adicionar.onclick=()=>incluir({},true);
+      const salvas=Array.isArray(anterior?.disciplinas)?anterior.disciplinas:[anterior||{}];
+      (salvas.length?salvas:[{}]).forEach(valor=>incluir(valor));
+      pular.checked=Boolean(anterior?.prefiro_nao_responder);
+      pular.onchange=()=>{grupo.disabled=pular.checked;};
+      pular.onchange();
+      return ()=>({prefiro_nao_responder:pular.checked,texto:'',disciplinas:linhas.map(({escolha,texto})=>({opcao:escolha.value,texto:texto.value}))});
+    }
     let escolha;
-    if((n===1&&i===2)||(n===2&&i===0)) {
-      const nota=n===1;
-      escolha=el('select',null,el('label',nota?'Nota de 1 a 5 ':'Disciplina da grade ',box));
-      el('option',nota?'Sem nota':'Selecione, se desejar',escolha).value='';
-      for(const opcao of nota?[1,2,3,4,5]:disciplinas||[]) el('option',String(opcao),escolha);
+    if(n===1&&i===2) {
+      escolha=el('select',null,el('label','Nota de 1 a 5 ',box));
+      el('option','Sem nota',escolha).value='';
+      for(const opcao of [1,2,3,4,5]) el('option',String(opcao),escolha);
     }
     const texto=el('textarea',null,el('label',escolha?'Comentários (opcional)':'Sua resposta (opcional)',box));
     texto.rows=3;texto.maxLength=2000;
-    const anterior=(rascunhos.get(n)||respostas?.[n])?.[i];
     pular.checked=Boolean(anterior?.prefiro_nao_responder);
     texto.value=anterior?.texto||'';
     if(escolha) escolha.value=anterior?.opcao||'';
@@ -87,7 +122,11 @@ function formulario(dados, n=dados.etapa) {
   form.onsubmit=async e=>{
     e.preventDefault();botao.disabled=true;if(voltar) voltar.disabled=true;aviso.textContent='Salvando etapa…';
     try {
-      const atualizado=await etapa({p_etapa:n,p_respostas:campos.map(c=>c()).map(a=>a.prefiro_nao_responder?{prefiro_nao_responder:true}:{...a,texto:a.texto.trim()})});
+      const atualizado=await etapa({p_etapa:n,p_respostas:campos.map(c=>c()).map(a=>{
+        if(a.prefiro_nao_responder)return {prefiro_nao_responder:true};
+        if(a.disciplinas)return {disciplinas:a.disciplinas.map(d=>({...d,texto:d.texto.trim()})).filter(d=>d.opcao||d.texto)};
+        return {...a,texto:a.texto.trim()};
+      })});
       rascunhos.delete(n);
       formulario(atualizado,n+1);
       aviso.textContent='Etapa salva.';root.querySelector('h2[tabindex]')?.focus();
@@ -195,6 +234,14 @@ function gestaoPainel() {
           el('dt',q,par);const a=res[i];
           const resposta=el('dd',null,par);
           if(a?.prefiro_nao_responder) el('span','Preferiu não responder',resposta).className='resposta-vazia';
+          else if(n===2&&i===0&&Array.isArray(a?.disciplinas)) {
+            if(!a.disciplinas.length) el('span','Sem resposta',resposta).className='resposta-vazia';
+            for(const d of a.disciplinas) {
+              const registro=el('div',null,resposta);registro.className='disciplina-registrada';
+              el('strong',d?.opcao||'Disciplina não informada',registro);
+              el('p',d?.texto||'Sem comentário',registro);
+            }
+          }
           else {
             if(typeof a?.opcao==='string'&&a.opcao) el('span',(n===1&&i===2?'Nota: ':'Disciplina: ')+a.opcao,resposta).className='resposta-status';
             if(typeof a?.texto==='string'&&a.texto.trim()) el('p',a.texto,resposta);
