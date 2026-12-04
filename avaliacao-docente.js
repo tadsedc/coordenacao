@@ -153,15 +153,38 @@ function gestaoPainel() {
       try {await carregar(semestre);} catch(error){aviso.textContent+=' '+error.message;}
     };
     const resultados=el('section',null,lista);el('h2','Respostas',resultados);
+    resultados.className='respostas-painel';
+    if(convites.length) {
+      const concluidos=convites.filter(c=>c.respostas.length===blocos.length).length;
+      const emAndamento=convites.filter(c=>c.respostas.length>0&&c.respostas.length<blocos.length).length;
+      const contagem=el('div',null,resultados);contagem.className='respostas-contagem';
+      for(const [total,nome] of [[concluidos,'Concluídos'],[emAndamento,'Em andamento'],[convites.length-concluidos-emAndamento,'Não iniciados']]) {
+        const bloco=el('div',null,contagem);el('strong',String(total),bloco);el('span',nome,bloco);
+      }
+    }
     if(!convites.length) el('p','Nenhum convite neste semestre.',resultados);
     for(const c of convites) {
       const item=el('details',null,resultados);
-      el('summary',(c.perfis?.nome||'Docente')+' · '+(c.respostas.length===5?'Concluído':c.respostas.length+' de 5 etapas'),item);
+      item.className='respostas-docente';
+      const resumo=el('summary',null,item);
+      el('strong',c.perfis?.nome||'Docente',resumo);
+      const status=el('span',c.respostas.length===5?'Concluído':c.respostas.length?c.respostas.length+' de 5 etapas':'Não iniciado',resumo);
+      status.className='resposta-status'+(c.respostas.length===5?' concluido':'');
+      if(!c.respostas.length) el('p','Nenhuma etapa enviada até agora.',item).className='resposta-vazia';
       c.respostas.forEach((res,n)=>{
-        el('h3',blocos[n][0],item);const dl=el('dl',null,item);
+        const etapa=el('details',null,item);etapa.className='respostas-etapa';etapa.open=n===0;
+        el('summary',(n+1)+'. '+blocos[n][0],etapa);
+        const dl=el('dl',null,etapa);
         blocos[n][1].forEach((q,i)=>{
-          el('dt',q,dl);const a=res[i];
-          el('dd',a?.prefiro_nao_responder?'Prefiro não responder':[a?.opcao,a?.texto].filter(x=>typeof x==='string'&&x).join(' — ')||'Sem resposta',dl);
+          const par=el('div',null,dl);par.className='resposta-par';
+          el('dt',q,par);const a=res[i];
+          const resposta=el('dd',null,par);
+          if(a?.prefiro_nao_responder) el('span','Preferiu não responder',resposta).className='resposta-vazia';
+          else {
+            if(typeof a?.opcao==='string'&&a.opcao) el('span',(n===1&&i===2?'Nota: ':'Disciplina: ')+a.opcao,resposta).className='resposta-status';
+            if(typeof a?.texto==='string'&&a.texto.trim()) el('p',a.texto,resposta);
+            else if(!a?.opcao) el('span','Sem resposta',resposta).className='resposta-vazia';
+          }
         });
       });
     }
