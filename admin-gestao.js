@@ -12,10 +12,14 @@
  nav=function(){
   const html=previousNav();if(state.role!=='coord')return html;
   const template=document.createElement('template');template.innerHTML=html;
+  const avaliacao=document.createElement('button');
+  avaliacao.type='button';avaliacao.id='nav-avaliacao-docente';avaliacao.dataset.page='avaliacao-docente';
+  avaliacao.innerHTML='<b class="nav-icon" aria-hidden="true">'+navIcon('classes')+'</b>Avaliação docente';
+  template.content.append(avaliacao);
   const items=[...template.content.children];const used=new Set();
   const groups=[
    ['', ['dash']],
-   ['Acadêmico',['classes','gerador-horarios','integral','people','rooms','aderencia','exams','presenca','requirements','tcc','sorteador']],
+   ['Acadêmico',['classes','gerador-horarios','integral','people','rooms','aderencia','avaliacao-docente','exams','presenca','requirements','tcc','sorteador']],
    ['Comunicação',['notices','forms','documents','public']],
    ['Eventos',['eceaems','inovatec']],
    ['Sistema',['maintenance','settings']]
