@@ -123,10 +123,13 @@
  }
  async function download(id,stage){
   const result=await call('baixar',{id,etapa:stage});
+  savePdf(result,'TCC-'+id+'-'+stage+'.pdf');
+ }
+ function savePdf(result,nome){
   if(!result?.pdf)throw new Error('O arquivo não está disponível.');
   const bytes=Uint8Array.from(atob(result.pdf),c=>c.charCodeAt(0));
   const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
-  const link=document.createElement('a');link.href=url;link.download='TCC-'+id+'-'+stage+'.pdf';link.click();
+  const link=document.createElement('a');link.href=url;link.download=nome;link.click();
   setTimeout(()=>URL.revokeObjectURL(url),30000);
  }
  function confirmDeletion(title){
@@ -145,8 +148,17 @@
   const {data:profile,error}=await db.from('perfis').select('papel,ativo').eq('id',user.id).single();
   if(error||!profile?.ativo||!['coordenador','professor'].includes(profile.papel))throw new Error('Acesso exclusivo da equipe do portal.');
   const coord=profile.papel==='coordenador';
+  async function ataApi(acao,id=null,arquivo=null){
+   const {data,error}=await db.rpc('tcc_ata_assinada',{p_acao:acao,p_id:id,p_pdf:arquivo});
+   if(error)throw new Error(error.message);
+   return data;
+  }
   async function draw(){
    const works=await call('listar'),list=$('work-list');list.replaceChildren();
+   const atas=await ataApi('listar').catch(e=>{
+    if(!/schema cache|could not find the function/i.test(e.message))feedback($('page-feedback'),'warning','Atas indisponíveis',e.message);
+    return {};
+   });
    if(!works.length)list.textContent='Nenhum trabalho recebido.';
    for(const item of works){
     const article=node('article','');article.className='work';
@@ -157,6 +169,42 @@
      const button=node('button',stage==='inicial'?'Baixar trabalho inicial':'Baixar versão final');
      button.onclick=async()=>{button.disabled=true;try{await download(item.id,stage)}catch(e){$('page-feedback').textContent=e.message}finally{button.disabled=false}};
      article.append(button);
+    }
+    const registroAta=atas[item.id];
+    if(registroAta){
+     const bloco=node('section','');bloco.className='ata-assinada';
+     const status=node('p','');status.setAttribute('role','status');
+     bloco.append(node('h4','Ata assinada da banca'),node('p',registroAta.enviado_em?'Recebida em '+format(registroAta.enviado_em):'Aguardando envio do orientador.'+(registroAta.solicitado_em?' Última solicitação: '+format(registroAta.solicitado_em)+'.':'')));
+     if(registroAta.enviado_em){
+      const baixar=node('button','Baixar ata assinada');
+      baixar.onclick=async()=>{baixar.disabled=true;try{savePdf(await ataApi('baixar',item.id),'Ata-'+item.id+'.pdf');}catch(e){feedback(status,'error','Falha ao baixar',e.message);}finally{baixar.disabled=false;}};
+      bloco.append(baixar);
+     }
+     if(coord&&!registroAta.enviado_em){
+      const pedir=node('button','Solicitar ata por e-mail');
+      pedir.onclick=async()=>{
+       if(!confirm('Enviar um lembrete ao orientador deste trabalho?'))return;
+       pedir.disabled=true;
+       try{
+        const {data,error}=await db.functions.invoke('tcc-ata-mail',{body:{trabalho:item.id}});
+        if(error||!data?.sent)throw new Error('Confira se o orientador tem e-mail cadastrado e tente novamente.');
+        await draw();feedback($('page-feedback'),'success','Solicitação enviada ao orientador');
+       }catch(e){feedback(status,'error','Envio não confirmado',e.message);}finally{pedir.disabled=false;}
+      };
+      bloco.append(pedir);
+     }
+     if(!coord){
+      const form=document.createElement('form');
+      form.innerHTML='<label>Ata assinada e escaneada em PDF (até 5 MB)<input name="pdf" type="file" accept=".pdf,application/pdf" required></label>';
+      form.append(node('button',registroAta.enviado_em?'Substituir ata':'Enviar ata assinada'));
+      bind(form,status,async f=>{
+       if(registroAta.enviado_em&&!confirm('Substituir o PDF da ata já enviado?'))return;
+       await ataApi('enviar',item.id,await pdf(f.get('pdf')));
+       await draw();feedback($('page-feedback'),'success','Ata assinada recebida');
+      });
+      bloco.append(form);
+     }
+     bloco.append(status);article.append(bloco);
     }
     if(coord){
      if(item.situacao==='aprovado'){
