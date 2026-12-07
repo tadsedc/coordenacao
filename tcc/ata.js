@@ -33,51 +33,68 @@
   const course=courses[data.curso];
   if(!course)throw Error('Selecione o curso.');
   for(const p of paragraphs)if(data.curso==='EDC'){
-   replace(p,'Coordenação do Curso Superior de Tecnologia em','Coordenação do Curso de');
-   replace(p,'Curso de Tecnologia em Análise e Desenvolvimento de Sistemas','Curso de Engenharia de Computação');
-   replace(p,'Curso de Tecnologia em Análise e Desenvolvimento de Sistemas','Curso de Engenharia de Computação');
-   replace(p,'Análise e Desenvolvimento de Sistemas',course);
-   replace(p,'título de tecnólogo','título de engenheiro');
+   replace(p,'Curso Superior de Tecnologia em Análise e Desenvolvimento de Sistemas','Curso de Engenharia de Computação');
+   replace(p,'Tecnólogo em Análise e Desenvolvimento de Sistemas','Engenheiro de Computação');
   }
   if(part==='word/document.xml'){
-   const day=new Intl.DateTimeFormat('pt-BR',{dateStyle:'long',timeZone:'UTC'}).format(new Date(data.data+'T12:00:00Z'));
-   const fill=(p,key,value)=>{if(!p||!replace(p,key,value,true))throw Error('O modelo não contém o campo '+key+'.');};
-   const intro=paragraphs.find(p=>content(p).includes('[DATA DO AGENDAMENTO DA BANCA]'));
-   const professors=paragraphs.filter(p=>content(p).includes('[NOME COMPLETO DO PROFESSOR]'));
-   const sign1=paragraphs.find(p=>content(p).includes('[NOME DO PRIMEIRO ESTUDANTE]'));
-   const sign2=paragraphs.find(p=>content(p).includes('[NOME DO SEGUNDO ESTUDANTE]'));
-   if(professors.length!==3||!sign1||!sign2||!work.autores?.length)throw Error('Confira os campos de banca e assinaturas do modelo.');
-   const result=paragraphs.find(p=>content(p).includes('foram APROVADOS'));
-   if(!result||!replace(result,'foram APROVADOS','obtiveram o resultado ______________________'))throw Error('Campo de resultado ausente.');
-   fill(intro,'[DATA DO AGENDAMENTO DA BANCA]',day);
-   fill(intro,'[PERÍODO DO CURSO]',data.periodo+'º período');
-   for(const p of paragraphs){
-    replace(p,'1ª Examinador','1º Examinador');
-    replace(p,'2ª Examinador','2º Examinador');
+   const date=new Date(data.data+'T12:00:00Z');
+   const day=new Intl.DateTimeFormat('pt-BR',{dateStyle:'long',timeZone:'UTC'}).format(date);
+   const shortDay=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeZone:'UTC'}).format(date);
+   const intro=paragraphs.find(p=>content(p).includes('[DATA DA DEFESA DE TCC POR EXTENSO]'));
+   const author1='[NOME COMPLETO DO 1º ESTUDANTE]',author2='[NOME COMPLETO DO 2º ESTUDANTE]';
+   const signature1=paragraphs.find(p=>content(p).trim()===author1);
+   const signature2=paragraphs.find(p=>content(p).trim()===author2);
+   const authors=work.autores;
+   if(!intro||!signature1||!signature2||!authors?.length)throw Error('Confira os campos de autores do modelo da ata.');
+   if(authors.length===1){
+    replace(intro,'dos estudantes','do(a) estudante');
+    replace(intro,'regularmente matriculados','regularmente matriculado(a)');
+    replace(intro,'os estudantes apresentaram e defenderam','o(a) estudante apresentou e defendeu');
+    const result=paragraphs.find(p=>content(p).includes('Os acadêmicos foram considerados'));
+    if(result)replace(result,'Os acadêmicos foram considerados','O(A) acadêmico(a) foi considerado(a)');
+    signature2.remove();
    }
-   if(work.autores.length===1){replace(intro,'os acadêmicos','o(a) acadêmico(a)');replace(result,'os acadêmicos obtiveram','o(a) acadêmico(a) obteve');}
-   else replace(intro,'apresentou e defendeu','apresentaram e defenderam');
-   [[data.tituloOrientador,work.orientador_nome],[data.titulo1,data.nome1],[data.titulo2,data.nome2]].forEach(([title,name],i)=>{
-    fill(professors[i],'[TITULAÇÃO]',title);fill(professors[i],'[NOME COMPLETO DO PROFESSOR]',name);
-   });
-   const original=sign2.cloneNode(true);
-   fill(sign1,'[NOME DO PRIMEIRO ESTUDANTE]',work.autores[0]);
-   if(work.autores.length===1)sign2.remove();
-   else{
-    fill(sign2,'[NOME DO SEGUNDO ESTUDANTE]',work.autores[1]+':');
-    let after=sign2;
-    for(const author of work.autores.slice(2)){
-     const line=original.cloneNode(true);
-     fill(line,'[NOME DO SEGUNDO ESTUDANTE]',author+':');after.after(line);after=line;
+   const template=signature2.cloneNode(true);
+   let last=signature2;
+   for(const author of authors.slice(2)){
+    const signature=template.cloneNode(true);
+    const word14='http://schemas.microsoft.com/office/word/2010/wordml';
+    for(const attr of ['paraId','textId'])signature.removeAttributeNS(word14,attr);
+    replace(signature,author2,author,true);
+    last.after(signature);last=signature;
+   }
+   const values={
+    '[DATA DA DEFESA DE TCC POR EXTENSO]':day,
+    '[DATA DA DEFESA]':shortDay,
+    '[SEMESTRE]':data.periodo,
+    '[NOME COMPLETO DO TRABALHO]':work.titulo,
+    '[NOME COMPLETO DO ORIENTADOR]':work.orientador_nome,
+    '[NOME COMPLETO E TITULAÇÃO DO ORIENTADOR]':data.tituloOrientador+' '+work.orientador_nome,
+    '[NOME COMPLETO E TITULAÇÃO DO PRIMEIRO EXAMINADOR]':data.titulo1+' '+data.nome1,
+    '[NOME COMPLETO E TITULAÇÃO DO SEGUNDO EXAMINADOR]':data.titulo2+' '+data.nome2,
+    '[NOME COMPLETO E TITULAÇÃO DO 1º EXAMINADOR]':data.titulo1+' '+data.nome1,
+    '[NOME COMPLETO E TITULAÇÃO DO 2º EXAMINADOR]':data.titulo2+' '+data.nome2
+   };
+   const filled=new Set();
+   for(const p of paragraphs){
+    if(p===signature2&&authors.length===1)continue;
+    const matches=[...content(p).matchAll(/\[[^\[\]]+\]/g)].reverse();
+    for(const [field] of matches){
+     let value=values[field];
+     if(field===author1)value=authors[0];
+     if(field===author2)value=authors[1];
+     if(value===undefined)throw Error('Campo não reconhecido no modelo: '+field+'.');
+     if(p===intro&&(field===author1||field===author2))continue;
+     replace(p,field,value,true);filled.add(field);
     }
    }
-   fill(intro,'[NOME DO TRABALHO DO GRUPO]',work.titulo);
-   fill(intro,'[NOME DOS AUTORES SEPARADOS POR VÍRGULA]',work.autores.join(', '));
+   if(!replace(intro,author1+' e '+author2,new Intl.ListFormat('pt-BR').format(authors),true))throw Error('Campo de autores ausente.');
+   for(const field of Object.keys(values))if(!filled.has(field))throw Error('Campo ausente no modelo: '+field+'.');
   }
   return new XMLSerializer().serializeToString(doc);
  }
  async function download(work,data){
-  const response=await fetch('/tcc/modelo-ata-aems.docx?v=3',{cache:'no-store'});
+  const response=await fetch('/tcc/modelo-ata-aems-v2.docx',{cache:'no-store'});
   if(!response.ok)throw Error('Não foi possível carregar o modelo da ata.');
   const buffer=await response.arrayBuffer();
   const signature=new Uint8Array(buffer,0,Math.min(buffer.byteLength,4));
