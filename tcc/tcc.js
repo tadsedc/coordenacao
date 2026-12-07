@@ -26,6 +26,31 @@
   if(result.error)throw new Error(result.error.message);
   return result.data;
  }
+ async function driveConfig(){
+  const {data,error}=await db.rpc('tcc_drive_ativo');
+  if(error&&error.code!=='PGRST202')throw new Error('Não foi possível verificar o armazenamento do TCC.');
+  return data===true;
+ }
+ async function driveCall(acao,dados,file){
+  const form=new FormData();
+  form.set('acao',acao);
+  form.set('dados',JSON.stringify(dados));
+  if(dados.id)form.set('id',dados.id);
+  if(dados.etapa)form.set('etapa',dados.etapa);
+  if(file)form.set('pdf',file);
+  const {data,error}=await db.functions.invoke('tcc-drive',{body:form});
+  if(error){
+   const detalhe=await error.context?.json?.().catch(()=>null);
+   throw new Error(detalhe?.erro||'Não foi possível acessar o armazenamento do TCC.');
+  }
+  return data;
+ }
+ async function enviarPdf(acao,dados,file){
+  if(await driveConfig())return (await driveCall(acao,dados,file)).registro;
+  if(acao!=='ata')return call(acao,{...dados,pdf:await pdf(file)});
+  const {error}=await db.rpc('tcc_ata_assinada',{p_acao:'enviar',p_id:dados.id,p_pdf:await pdf(file)});
+  if(error)throw new Error(error.message);
+ }
  async function notify(data){
   try{
    const result=await db.functions.invoke('tcc-mail',{body:data});
@@ -77,7 +102,7 @@
   const advisors=await call('orientadores');
   for(const advisor of advisors)$('submit-initial').elements.orientador.add(new Option(advisor.nome,advisor.id));
   bind($('submit-initial'),$('receipt'),async f=>{
-   const result=await call('inicial',{titulo:f.get('titulo'),email:f.get('email'),orientador:f.get('orientador'),autores:f.get('autores').split(/\r?\n/).map(x=>x.trim()).filter(Boolean),pdf:await pdf(f.get('pdf'))});
+   const result=await enviarPdf('inicial',{titulo:f.get('titulo'),email:f.get('email'),orientador:f.get('orientador'),autores:f.get('autores').split(/\r?\n/).map(x=>x.trim()).filter(Boolean)},f.get('pdf'));
    $('lookup').elements.codigo.value=result.codigo;$('lookup').elements.email.value=f.get('email');
    const body=feedback($('receipt'),'success','TCC recebido','Enviado em '+format(result.enviado_em)+'.','Guarde o código para consultar seu trabalho.');
    const row=node('span','');row.className='tcc-code-row';
@@ -114,7 +139,7 @@
   bind($('submit-final'),$('final-feedback'),async f=>{
    const access=credentials;
    if(!access)throw new Error('Consulte o trabalho novamente.');
-   const result=await call('final',{...access,pdf:await pdf(f.get('pdf'))});
+   const result=await enviarPdf('final',access,f.get('pdf'));
    if(credentials===access){work=result;refreshStudent()}
    feedback($('final-feedback'),'success','Versão final recebida','Enviada em '+format(result.final_em)+'.');
    $('submit-final').reset();
@@ -122,13 +147,26 @@
   refreshStudent();
  }
  async function download(id,stage){
-  const result=await call('baixar',{id,etapa:stage});
-  savePdf(result,'TCC-'+id+'-'+stage+'.pdf');
+  await baixarPdf(id,stage,()=>call('baixar',{id,etapa:stage}),'TCC-'+id+'-'+stage+'.pdf');
+ }
+ async function baixarPdf(id,etapa,legado,nome){
+  const ativo=await driveConfig();
+  if(!ativo){
+   const anterior=await legado();
+   if(anterior?.pdf){savePdf(anterior,nome);return;}
+  }
+  const result=await driveCall('baixar',{id,etapa});
+  if(result instanceof Blob){saveBlob(result,nome);return;}
+  if(ativo&&result?.legado){savePdf(await legado(),nome);return;}
+  throw new Error('O arquivo não está disponível.');
  }
  function savePdf(result,nome){
   if(!result?.pdf)throw new Error('O arquivo não está disponível.');
   const bytes=Uint8Array.from(atob(result.pdf),c=>c.charCodeAt(0));
-  const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+  saveBlob(new Blob([bytes],{type:'application/pdf'}),nome);
+ }
+ function saveBlob(blob,nome){
+  const url=URL.createObjectURL(blob);
   const link=document.createElement('a');link.href=url;link.download=nome;link.click();
   setTimeout(()=>URL.revokeObjectURL(url),30000);
  }
@@ -177,7 +215,7 @@
      bloco.append(node('h4','Ata assinada da banca'),node('p',registroAta.enviado_em?'Recebida em '+format(registroAta.enviado_em):'Aguardando envio do orientador.'+(registroAta.solicitado_em?' Última solicitação: '+format(registroAta.solicitado_em)+'.':'')));
      if(registroAta.enviado_em){
       const baixar=node('button','Baixar ata assinada');
-      baixar.onclick=async()=>{baixar.disabled=true;try{savePdf(await ataApi('baixar',item.id),'Ata-'+item.id+'.pdf');}catch(e){feedback(status,'error','Falha ao baixar',e.message);}finally{baixar.disabled=false;}};
+      baixar.onclick=async()=>{baixar.disabled=true;try{await baixarPdf(item.id,'ata',()=>ataApi('baixar',item.id),'Ata-'+item.id+'.pdf');}catch(e){feedback(status,'error','Falha ao baixar',e.message);}finally{baixar.disabled=false;}};
       bloco.append(baixar);
      }
      if(coord&&!registroAta.enviado_em){
@@ -199,7 +237,7 @@
       form.append(node('button',registroAta.enviado_em?'Substituir ata':'Enviar ata assinada'));
       bind(form,status,async f=>{
        if(registroAta.enviado_em&&!confirm('Substituir o PDF da ata já enviado?'))return;
-       await ataApi('enviar',item.id,await pdf(f.get('pdf')));
+       await enviarPdf('ata',{id:item.id},f.get('pdf'));
        await draw();feedback($('page-feedback'),'success','Ata assinada recebida');
       });
       bloco.append(form);
