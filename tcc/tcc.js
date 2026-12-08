@@ -199,11 +199,11 @@
    });
    if(!works.length)list.textContent='Nenhum trabalho recebido.';
    for(const item of works){
-    const article=node('article','');article.className='work';
+    const article=node('article','');article.className='work';article.id='trabalho-'+item.id;
     article.append(node('h3',item.titulo),node('p',item.autores.join(', ')+' · Orientador: '+item.orientador_nome),
      node('p','Submissão: '+format(item.enviado_em)+' · '+labels[item.situacao]+(item.analisado_em?' em '+format(item.analisado_em):'')+(item.final_em?' · Versão final: '+format(item.final_em):'')));
     if(item.parecer)article.append(node('p','Observações: '+item.parecer));
-    for(const stage of item.final_em?['inicial','final']:['inicial']){
+    for(const stage of [...(item.teste?[]:['inicial']),...(item.final_em?['final']:[])]){
      const button=node('button',stage==='inicial'?'Baixar trabalho inicial':'Baixar versão final');
      button.onclick=async()=>{button.disabled=true;try{await download(item.id,stage)}catch(e){$('page-feedback').textContent=e.message}finally{button.disabled=false}};
      article.append(button);
@@ -275,8 +275,8 @@
      bind(form,status,async(f,button)=>{
       await call('parecer',{id:item.id,situacao:button.value,parecer:f.get('parecer')});
       status.textContent='Parecer registrado. Enviando aviso…';
-      const sent=await notify({trabalho:item.id});
-      feedback($('page-feedback'),sent?'success':'warning','Parecer registrado',sent?'O serviço de e-mail aceitou o aviso.':'E-mail não confirmado. O estudante pode consultar o parecer no portal.');
+      const sent=item.teste?false:await notify({trabalho:item.id});
+      feedback($('page-feedback'),sent||item.teste?'success':'warning','Parecer registrado',item.teste?'Registro de teste: nenhum aviso de parecer foi enviado.':sent?'O serviço de e-mail aceitou o aviso.':'E-mail não confirmado. O estudante pode consultar o parecer no portal.');
       await draw();
      });
      article.append(form);
@@ -285,6 +285,23 @@
    }
   }
   if(coord){
+   const ferramenta=node('section','');
+   ferramenta.append(node('h3','Criar TCC de teste'),node('p','Cria um registro identificado como teste, sem PDF inicial, sem enviar convite e sem alterar os prazos.'));
+   const criar=document.createElement('form');
+   const rotulo=node('label','Orientador do teste');
+   const seletor=document.createElement('select');seletor.name='orientador';seletor.required=true;
+   seletor.add(new Option('Selecione o professor',''));
+   for(const docente of await call('orientadores'))seletor.add(new Option(docente.nome,docente.id));
+   rotulo.append(seletor);criar.append(rotulo,node('button','Criar ou localizar TCC de teste'));
+   const retorno=node('p','');retorno.setAttribute('role','status');criar.append(retorno);
+   ferramenta.append(criar);$('work-list').before(ferramenta);
+   bind(criar,retorno,async f=>{
+    const {data,error}=await db.rpc('tcc_criar_teste',{p_orientador:f.get('orientador')});
+    if(error)throw new Error(error.code==='PGRST202'?'Aplique o SQL de criação de TCC de teste no Supabase.':error.message);
+    await draw();
+    document.getElementById('trabalho-'+data)?.scrollIntoView({block:'center'});
+    feedback(retorno,'success','TCC de teste disponível','Entre como orientador para registrar o parecer.');
+   });
    const form=$('save-periods');$('period-settings').hidden=false;
    for(const key of dates)if(periods[key])form.elements[key].value=new Date(Date.parse(periods[key])-14400000).toISOString().slice(0,16);
    bind(form,$('period-feedback'),async f=>{
