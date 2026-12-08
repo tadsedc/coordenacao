@@ -231,6 +231,21 @@
       };
       bloco.append(pedir);
      }
+     if(coord&&item.teste&&registroAta.enviado_em){
+      const reset=node('button','Redefinir teste');reset.type='button';
+      reset.onclick=async()=>{
+       if(!confirm('Voltar a ata deste teste para pendente? A banca, o parecer e o PDF anterior serão preservados.'))return;
+       reset.disabled=true;
+       try{
+        const {error}=await db.rpc('tcc_redefinir_teste',{p_id:item.id});
+        if(error)throw new Error(error.code==='PGRST202'?'Aplique o SQL de redefinição de TCC de teste no Supabase.':error.message);
+        await draw();
+        feedback($('page-feedback'),'success','Ata de teste voltou para pendente','Já é possível solicitar a ata por e-mail novamente.');
+       }catch(e){feedback(status,'error','Não foi possível redefinir o teste',e.message);}
+       finally{reset.disabled=false;}
+      };
+      bloco.append(reset);
+     }
      if(!coord){
       const form=document.createElement('form');
       form.innerHTML='<label>Ata assinada e escaneada em PDF (até 5 MB)<input name="pdf" type="file" accept=".pdf,application/pdf" required></label>';
